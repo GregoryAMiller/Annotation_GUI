@@ -117,7 +117,7 @@ class AnnotationTool:
         try:
             image_number = int(self.goto_image_entry.get()) - 1
             if 0 <= image_number < len(self.images):
-                self.current_image_index = image_number - 1  # Set to one less since display_next_image increments
+                self.current_image_index = image_number
                 self.display_next_image()
             else:
                 print("Invalid image number. Please enter a number between 1 and", len(self.images))
@@ -132,14 +132,6 @@ class AnnotationTool:
         else:
             print("No more images to skip.")
 
-    def reset_current_box(self):
-        # Delete the current rectangle and reset start coordinates
-        if self.rect:
-            self.canvas.delete(self.rect)
-            self.rect = None
-            self.start_x = None
-            self.start_y = None
-    
     def reset_previous_box(self):
         # Delete the last drawn rectangle and its annotation
         if self.annotations:
@@ -201,19 +193,25 @@ class AnnotationTool:
             self.root.quit()
     
     def delete_current_image(self):
-        if self.current_image_index > 0:
-            current_image_path = Path(self.images[self.current_image_index - 1])
-            try:
-                current_image_path.unlink()  # Delete the current image file
-                print(f"Deleted: {current_image_path}")
-            except OSError as e:
-                print(f"Error: {e.strerror}")
-            
-            # Remove the deleted image from the list and adjust the index
-            del self.images[self.current_image_index - 1]
+        if not self.images:
+            print("No images to delete.")
+            return
+
+        current_image_path = Path(self.images[self.current_image_index])
+        try:
+            current_image_path.unlink()  # Delete the image file on screen
+        except OSError as e:
+            print(f"Error: {e.strerror}")
+            return
+        print(f"Deleted: {current_image_path}")
+
+        # Drop the image and its unsaved boxes; the next image moves into its place
+        self.annotations = [ann for ann in self.annotations if ann['image'] != str(current_image_path)]
+        del self.images[self.current_image_index]
+        if self.images and self.current_image_index == len(self.images):
             self.current_image_index -= 1
-        
-        self.display_next_image()  # Display the next image
+
+        self.display_next_image()
 
     def on_button_press(self, event):
         # Start drawing the bounding box
@@ -267,6 +265,7 @@ class AnnotationTool:
         # Check if there is a current rectangle
         if self.rect:
             # Delete the rectangle from the canvas
+            rect_id = self.rect
             self.canvas.delete(self.rect)
             self.rect = None
 
@@ -275,9 +274,8 @@ class AnnotationTool:
                 self.canvas.delete(self.rect_label)
                 self.rect_label = None
 
-            # Remove the last added annotation for the current image
-            # Assuming the last annotation added corresponds to the current box
-            if self.annotations and self.annotations[-1]['image'] == self.images[self.current_image_index - 1]:
+            # Remove its annotation; a canceled box never had one
+            if self.annotations and self.annotations[-1]['rect_id'] == rect_id:
                 self.annotations.pop()
 
     def get_unique_color(self):
@@ -319,7 +317,7 @@ class AnnotationTool:
         self.save_annotations()
 
         # Clear annotations for the current image
-        self.annotations = [ann for ann in self.annotations if ann['image'] != self.images[self.current_image_index - 1]]
+        self.annotations = [ann for ann in self.annotations if ann['image'] != self.images[self.current_image_index]]
 
         # Check if there are more images and display the next one
         if self.current_image_index < len(self.images) - 1:
